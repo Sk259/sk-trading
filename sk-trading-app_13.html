@@ -1,0 +1,1225 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SK Industry — Trading Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore-compat.js"></script>
+<style>
+:root{
+  --bg:#020202; --card:rgba(var(--text-rgb),0.03); --card2:rgba(var(--text-rgb),0.05);
+  --border:rgba(var(--text-rgb),0.08); --border2:rgba(var(--text-rgb),0.16);
+  --text:#EDEDE8; --text-rgb:237,237,232; --muted:rgba(237,237,232,0.5); --muted2:rgba(237,237,232,0.3);
+  --mono:'JetBrains Mono',monospace; --sans:'Inter',sans-serif;
+}
+[data-theme="light"]{
+  --bg:#F5F5F2;
+  --text:#0A0A0A; --text-rgb:10,10,10; --muted:rgba(10,10,10,0.55); --muted2:rgba(10,10,10,0.35);
+}
+*{box-sizing:border-box;}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);display:flex;min-height:100vh;position:relative;overflow-x:hidden;}
+#mapBg{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:0.06;}
+#mapBg .sweep{stroke-dasharray:1400;stroke-dashoffset:1400;animation:draw 14s ease-in-out infinite;}
+#mapBg .grid line{animation:pulse 6s ease-in-out infinite;}
+@keyframes draw{0%{stroke-dashoffset:1400;}45%{stroke-dashoffset:0;}80%{stroke-dashoffset:0;opacity:1;}100%{stroke-dashoffset:-1400;opacity:0;}}
+@keyframes pulse{0%,100%{opacity:0.4;}50%{opacity:1;}}
+nav,main{position:relative;z-index:1;}
+::-webkit-scrollbar{width:8px;height:8px;} ::-webkit-scrollbar-thumb{background:var(--border2);border-radius:4px;}
+
+/* Nav */
+nav{width:212px;flex-shrink:0;border-right:0.5px solid var(--border);padding:22px 12px;position:sticky;top:0;height:100vh;background:linear-gradient(180deg,rgba(var(--text-rgb),0.02),transparent 30%);}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px 20px;border-bottom:0.5px solid var(--border);margin-bottom:18px;}
+.brand-mark{position:relative;width:34px;height:34px;display:flex;align-items:center;justify-content:center;overflow:hidden;}
+.brand-mark span{font-family:var(--sans);font-weight:800;font-size:19px;letter-spacing:-1.5px;color:var(--text);}
+.brand-mark .cut{position:absolute;top:-6px;left:18px;width:3px;height:46px;background:var(--bg);transform:rotate(-24deg);}
+.brand-name{font-size:13px;font-weight:700;letter-spacing:0.06em;}
+.brand-sub{font-size:8px;color:var(--muted);letter-spacing:0.16em;}
+.nav-item{position:relative;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;font-size:13px;color:var(--muted);cursor:pointer;margin-bottom:2px;transition:color .15s,background .15s;}
+.nav-item:hover{background:var(--card);color:var(--text);}
+.nav-item.active{background:var(--card2);color:var(--text);font-weight:600;}
+.nav-item.active::before{content:'';position:absolute;left:-12px;top:50%;transform:translateY(-50%);width:3px;height:16px;background:var(--text);border-radius:0 3px 3px 0;}
+
+/* Main */
+main{flex:1;padding:32px 40px;max-width:1160px;}
+.page{display:none;} .page.active{display:block;animation:fadein .25s ease;}
+@keyframes fadein{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:translateY(0);}}
+h1{font-size:20px;font-weight:700;margin:0 0 4px;letter-spacing:-0.01em;}
+.subtitle{font-size:12px;color:var(--muted);margin:0 0 22px;}
+
+.card{background:var(--card);border:0.5px solid var(--border);border-radius:14px;padding:18px 20px;transition:border-color .15s,transform .12s ease-out;will-change:transform;transform-style:preserve-3d;}
+.card:hover{border-color:var(--border2);}
+.grid{display:grid;gap:12px;}
+.g3{grid-template-columns:repeat(3,1fr);}
+.g2{grid-template-columns:repeat(2,1fr);}
+.mb{margin-bottom:14px;}
+
+.label{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:0.08em;font-weight:600;}
+.metric{font-family:var(--mono);font-size:26px;font-weight:500;margin-top:6px;font-variant-numeric:tabular-nums;}
+.metric.small{font-size:19px;}
+.metric.hero{font-size:38px;}
+
+.tabs{display:flex;gap:6px;margin-bottom:16px;}
+.tab{font-size:12px;padding:6px 14px;border-radius:20px;border:0.5px solid var(--border2);color:var(--muted);cursor:pointer;font-family:var(--mono);transition:all .15s;}
+.tab:hover{border-color:var(--text);color:var(--text);}
+.tab.active{background:var(--text);color:var(--bg);font-weight:700;border-color:var(--text);}
+
+/* Bento dashboard */
+.bento{display:grid;grid-template-columns:1.6fr 1fr;gap:12px;margin-bottom:12px;}
+.bento-side{display:flex;flex-direction:column;gap:12px;}
+.hero-card{display:flex;flex-direction:column;justify-content:space-between;background:linear-gradient(155deg,rgba(var(--text-rgb),0.05),rgba(var(--text-rgb),0.015));}
+.strip{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;}
+@media (max-width:900px){.bento{grid-template-columns:1fr;} .strip{grid-template-columns:repeat(2,1fr);}}
+
+table{width:100%;border-collapse:collapse;font-size:12px;}
+th{text-align:left;color:var(--muted);font-weight:600;padding:6px 8px;font-size:10.5px;text-transform:uppercase;letter-spacing:0.05em;border-bottom:0.5px solid var(--border);}
+td{padding:9px 8px;border-bottom:0.5px solid var(--border);font-family:var(--mono);}
+tr:last-child td{border-bottom:none;}
+tr{transition:background .1s;}
+tbody tr:hover{background:rgba(var(--text-rgb),0.02);}
+.pill{border:1px solid var(--border2);border-radius:20px;padding:2px 9px;font-size:10px;font-family:var(--mono);}
+.win{font-weight:700;} .loss{color:var(--muted);}
+
+input,select,textarea,button{background:rgba(var(--text-rgb),0.04);border:0.5px solid var(--border2);color:var(--text);border-radius:8px;padding:8px 10px;font-family:var(--sans);font-size:13px;}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--text);}
+textarea{width:100%;font-family:var(--sans);line-height:1.6;resize:vertical;}
+button{cursor:pointer;font-weight:500;transition:background .15s,opacity .15s;}
+button:hover{background:rgba(var(--text-rgb),0.09);}
+button.primary{background:var(--text);color:var(--bg);border-color:var(--text);}
+button.primary:hover{opacity:0.85;}
+.form-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:end;}
+.form-row>*{flex:1;min-width:110px;}
+.field{display:flex;flex-direction:column;gap:5px;}
+.field label{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;font-weight:600;}
+.del{background:none;border:none;color:var(--muted);cursor:pointer;font-size:14px;padding:2px 6px;}
+.del:hover{color:var(--text);}
+
+.check-item{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:0.5px solid var(--border);font-size:13px;}
+.check-item:last-child{border-bottom:none;}
+.check-item input{width:16px;height:16px;padding:0;}
+.plan-section{margin-bottom:18px;}
+.plan-section h3{font-size:13px;font-weight:600;margin:0 0 6px;}
+.plan-section ul{margin:0;padding-left:18px;font-size:13px;color:var(--muted);line-height:1.8;}
+
+.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;}
+.calday{aspect-ratio:1;border-radius:6px;background:rgba(var(--text-rgb),0.04);display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:15px;font-weight:600;color:var(--muted);position:relative;line-height:1.1;}
+.calday.empty{background:none;}
+
+.list-item{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:0.5px solid var(--border);font-size:13px;}
+.list-item:last-child{border-bottom:none;}
+
+.theme-toggle{position:absolute;bottom:20px;left:12px;right:12px;}
+.theme-toggle button{width:100%;font-size:11px;padding:9px 8px;}
+
+#authOverlay{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;}
+#authOverlay .authbox{width:320px;text-align:center;}
+#authOverlay .field{margin-bottom:12px;text-align:left;}
+#authOverlay input{width:100%;}
+#authOverlay .authtabs{display:flex;gap:6px;justify-content:center;margin-bottom:20px;}
+#authOverlay .authtab{font-size:12px;padding:6px 16px;border-radius:20px;border:0.5px solid var(--border2);color:var(--muted);cursor:pointer;}
+#authOverlay .authtab.active{background:var(--text);color:var(--bg);border-color:var(--text);font-weight:700;}
+#authOverlay .authpanel{display:none;}
+#authOverlay .authpanel.active{display:block;}
+#authError{color:var(--muted);font-size:12px;margin-top:8px;min-height:16px;}
+#appRoot{display:none;flex:1;}
+body.authed #appRoot{display:flex;}
+body.authed #authOverlay{display:none;}
+
+.ticker{overflow:hidden;border-bottom:0.5px solid var(--border);margin-bottom:20px;white-space:nowrap;-webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);}
+.ticker-track{display:inline-flex;gap:36px;padding:9px 0;animation:tickerScroll 34s linear infinite;font-family:var(--mono);font-size:11.5px;}
+.ticker-item{display:inline-flex;gap:7px;align-items:center;color:var(--muted);}
+.ticker-item b{color:var(--text);font-weight:600;}
+.ticker-item .up::before{content:'▲ ';font-size:9px;}
+.ticker-item .down::before{content:'▼ ';font-size:9px;}
+@keyframes tickerScroll{from{transform:translateX(0);}to{transform:translateX(-50%);}}
+</style>
+</head>
+<body>
+
+<svg id="mapBg" viewBox="0 0 1600 900" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <!-- grille en perspective façon terminal -->
+  <g class="grid" stroke="var(--text)" fill="none">
+    <line x1="800" y1="0" x2="0" y2="900" stroke-width="0.5"/>
+    <line x1="800" y1="0" x2="320" y2="900" stroke-width="0.5"/>
+    <line x1="800" y1="0" x2="800" y2="900" stroke-width="0.5"/>
+    <line x1="800" y1="0" x2="1280" y2="900" stroke-width="0.5"/>
+    <line x1="800" y1="0" x2="1600" y2="900" stroke-width="0.5"/>
+    <line x1="0" y1="760" x2="1600" y2="760" stroke-width="0.4"/>
+    <line x1="120" y1="600" x2="1480" y2="600" stroke-width="0.4"/>
+    <line x1="280" y1="440" x2="1320" y2="440" stroke-width="0.4"/>
+    <line x1="440" y1="300" x2="1160" y2="300" stroke-width="0.4"/>
+    <line x1="580" y1="180" x2="1020" y2="180" stroke-width="0.4"/>
+  </g>
+  <!-- courbe de prix qui se dessine en boucle -->
+  <path class="sweep" d="M0 560 L120 520 L200 600 L280 480 L360 510 L440 380 L520 420 L600 300 L680 340 L760 220 L860 260 L940 180 L1040 230 L1140 150 L1240 190 L1340 120 L1440 160 L1600 100"
+        fill="none" stroke="var(--text)" stroke-width="1.4"/>
+  <circle cx="200" cy="600" r="4" fill="var(--text)"/>
+  <circle cx="940" cy="180" r="4" fill="var(--text)"/>
+</svg>
+
+<div id="authOverlay">
+  <div class="authbox">
+    <div class="brand-mark" style="width:44px;height:44px;margin:0 auto 16px;"><span style="font-size:24px;">SK</span><div class="cut"></div></div>
+    <div class="authtabs">
+      <div class="authtab active" data-auth="signin" onclick="switchAuthTab('signin')">Connexion</div>
+      <div class="authtab" data-auth="signup" onclick="switchAuthTab('signup')">Créer un compte</div>
+    </div>
+    <div class="authpanel active" id="panel-signin">
+      <div class="field"><label>Email</label><input type="email" id="signin-email" placeholder="ton@email.com"></div>
+      <div class="field"><label>Mot de passe</label><input type="password" id="signin-password" placeholder="••••••••"></div>
+      <button class="primary" style="width:100%;" onclick="doSignIn()">Se connecter</button>
+    </div>
+    <div class="authpanel" id="panel-signup">
+      <div class="field"><label>Email</label><input type="email" id="signup-email" placeholder="ton@email.com"></div>
+      <div class="field"><label>Mot de passe (6 caractères min.)</label><input type="password" id="signup-password" placeholder="••••••••"></div>
+      <button class="primary" style="width:100%;" onclick="doSignUp()">Créer mon compte</button>
+    </div>
+    <div id="authError"></div>
+  </div>
+</div>
+
+<div id="appRoot">
+<nav>
+  <div class="brand">
+    <div class="brand-mark"><span>SK</span><div class="cut"></div></div>
+    <div><div class="brand-name">SK</div><div class="brand-sub">TRADING INDUSTRIE</div></div>
+  </div>
+  <div class="nav-item active" data-page="dashboard">Dashboard</div>
+  <div class="nav-item" data-page="journal">Journal</div>
+  <div class="nav-item" data-page="stats">Statistiques</div>
+  <div class="nav-item" data-page="calendar">Calendrier</div>
+  <div class="nav-item" data-page="plan">Mon plan</div>
+  <div class="nav-item" data-page="checklist">Checklist</div>
+  <div class="nav-item" data-page="calc">Calculateur</div>
+  <div class="nav-item" data-page="accounts">Comptes</div>
+  <div class="nav-item" data-page="funded">Comptes financés</div>
+  <div class="nav-item" data-page="settings">Paramètres</div>
+
+  <div class="theme-toggle">
+    <button id="themeBtn" onclick="toggleTheme()" style="margin-bottom:6px;">🌙 Sombre / ☀️ Clair</button>
+    <button onclick="doSignOut()">Se déconnecter</button>
+  </div>
+</nav>
+
+<main>
+
+<div class="ticker"><div class="ticker-track" id="tickerTrack"></div></div>
+
+<!-- DASHBOARD -->
+<div class="page active" id="dashboard">
+  <h1>Dashboard</h1>
+  <p class="subtitle">Vue d'ensemble de la performance sur la période sélectionnée</p>
+  <div class="tabs" id="periodTabs">
+    <div class="tab active" data-period="week">Semaine</div>
+    <div class="tab" data-period="month">Mois</div>
+    <div class="tab" data-period="year">Année</div>
+    <div class="tab" data-period="all">Tout</div>
+  </div>
+
+  <div class="bento">
+    <div class="card hero-card">
+      <div>
+        <div class="label">Courbe d'équity — gains cumulés ($)</div>
+        <div class="metric hero" id="d-gains">—</div>
+      </div>
+      <svg id="equityChart" viewBox="0 0 620 160" style="width:100%;height:150px;margin-top:8px;"></svg>
+    </div>
+    <div class="bento-side">
+      <div class="card"><div class="label">Win rate</div><div class="metric" id="d-winrate">—</div></div>
+      <div class="card"><div class="label">Profit factor</div><div class="metric" id="d-pf">—</div></div>
+      <div class="card"><div class="label">Total R</div><div class="metric small" id="d-totalr">—</div></div>
+    </div>
+  </div>
+
+  <div class="strip mb">
+    <div class="card"><div class="label">Trades</div><div class="metric small" id="d-count">—</div></div>
+    <div class="card"><div class="label">Max drawdown (R)</div><div class="metric small" id="d-dd">—</div></div>
+    <div class="card"><div class="label">Meilleur trade</div><div class="metric small" id="d-best">—</div></div>
+    <div class="card"><div class="label">Pire trade</div><div class="metric small" id="d-worst">—</div></div>
+  </div>
+  <div class="strip">
+    <div class="card"><div class="label">Expectancy (R/trade)</div><div class="metric small" id="d-expectancy">—</div></div>
+    <div class="card"><div class="label">Gain moyen / perte moyenne</div><div class="metric small" id="d-avg">—</div></div>
+    <div class="card"><div class="label">Pertes aujourd'hui</div><div class="metric small" id="d-lossesToday">—</div></div>
+    <div class="card" id="d-disciplineCard"><div class="label">Discipline du jour</div><div class="metric small" id="d-discipline">—</div></div>
+  </div>
+</div>
+    <svg id="equityChart" viewBox="0 0 620 160" style="width:100%;height:150px;"></svg>
+  </div>
+</div>
+
+<!-- JOURNAL -->
+<div class="page" id="journal">
+  <h1>Journal de trades</h1>
+  <p class="subtitle">Historique complet et ajout de trades</p>
+
+  <div class="card mb">
+    <div class="label mb">Nouveau trade</div>
+    <div class="form-row">
+      <div class="field"><label>Date</label><input type="date" id="j-date"></div>
+      <div class="field"><label>Compte</label><select id="j-account"></select></div>
+      <div class="field"><label>Setup</label><select id="j-setup"></select></div>
+      <div class="field"><label>Session</label><select id="j-session"></select></div>
+    </div>
+    <div class="form-row" style="margin-bottom:0;">
+      <div class="field"><label>Instrument</label><input type="text" id="j-instrument" placeholder="XAUUSD" value="XAUUSD"></div>
+      <div class="field"><label>Résultat (R)</label><input type="number" step="0.1" id="j-r" placeholder="2.4 ou -1"></div>
+      <div class="field"><label>Gain / perte ($)</label><input type="number" step="0.01" id="j-gain" placeholder="240 ou -100"></div>
+      <div class="field" style="flex:2;"><label>Notes</label><input type="text" id="j-notes" placeholder="Optionnel"></div>
+      <div class="field" style="flex:0;justify-content:flex-end;"><label>&nbsp;</label><button class="primary" onclick="addTrade()">Ajouter</button></div>
+    </div>
+  </div>
+
+  <div class="strip mb">
+    <div class="card"><div class="label">Trades affichés</div><div class="metric small" id="jf-count">—</div></div>
+    <div class="card"><div class="label">Win rate</div><div class="metric small" id="jf-winrate">—</div></div>
+    <div class="card"><div class="label">Total R</div><div class="metric small" id="jf-r">—</div></div>
+    <div class="card"><div class="label">Gains ($)</div><div class="metric small" id="jf-gain">—</div></div>
+  </div>
+
+  <div class="card mb">
+    <div class="form-row" style="margin-bottom:0;">
+      <select id="jflt-account"><option value="">Tous les comptes</option></select>
+      <select id="jflt-setup"><option value="">Tous les setups</option></select>
+      <select id="jflt-session"><option value="">Toutes les sessions</option></select>
+      <select id="jflt-instrument"><option value="">Tous les instruments</option></select>
+      <input type="text" id="jflt-search" placeholder="Rechercher dans les notes...">
+    </div>
+  </div>
+
+  <div class="card" style="padding:0;overflow:hidden;">
+    <div style="max-height:520px;overflow:auto;">
+      <table>
+        <thead><tr><th>Date</th><th>Compte</th><th>Setup</th><th>Session</th><th>Instrument</th><th>R</th><th>Gain $</th><th>Notes</th><th></th></tr></thead>
+        <tbody id="journalBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- STATS -->
+<div class="page" id="stats">
+  <h1>Statistiques</h1>
+  <p class="subtitle">Ventilation par setup, session, compte, instrument — et stats avancées</p>
+  <div class="grid g2 mb">
+    <div class="card"><div class="label mb">Par setup</div><table id="stat-setup"></table></div>
+    <div class="card"><div class="label mb">Par session</div><table id="stat-session"></table></div>
+    <div class="card"><div class="label mb">Par compte</div><table id="stat-account"></table></div>
+    <div class="card"><div class="label mb">Par instrument (paire / gold...)</div><table id="stat-instrument"></table></div>
+    <div class="card"><div class="label mb">Par type de compte (Futures / CFD)</div><table id="stat-accounttype"></table></div>
+  </div>
+
+  <div class="card mb">
+    <div class="label mb">Stats avancées</div>
+    <div class="strip">
+      <div><div class="label">Série de gains max</div><div class="metric small" id="adv-winstreak">—</div></div>
+      <div><div class="label">Série de pertes max</div><div class="metric small" id="adv-lossstreak">—</div></div>
+      <div><div class="label">Série actuelle</div><div class="metric small" id="adv-currentstreak">—</div></div>
+      <div><div class="label">Écart-type (R)</div><div class="metric small" id="adv-stddev">—</div></div>
+    </div>
+  </div>
+  <div class="grid g3 mb">
+    <div class="card"><div class="label">Meilleur jour ($)</div><div class="metric small" id="adv-bestday">—</div></div>
+    <div class="card"><div class="label">Pire jour ($)</div><div class="metric small" id="adv-worstday">—</div></div>
+    <div class="card"><div class="label">Trades / jour actif (moy.)</div><div class="metric small" id="adv-avgperday">—</div></div>
+  </div>
+  <div class="card">
+    <div class="label mb">Performance par jour de semaine</div>
+    <table id="stat-weekday"></table>
+  </div>
+</div>
+
+<!-- CALENDAR -->
+<div class="page" id="calendar">
+  <h1>Calendrier de performance</h1>
+  <p class="subtitle" id="cal-label">—</p>
+  <div class="form-row" style="max-width:220px;">
+    <button onclick="calShift(-1)">← Précédent</button>
+    <button onclick="calShift(1)">Suivant →</button>
+  </div>
+  <div class="card">
+    <div class="calgrid" id="calGrid"></div>
+    <div style="margin-top:10px;font-size:10px;color:var(--muted);">
+      <span style="display:inline-block;width:8px;height:8px;background:var(--text);border-radius:2px;margin-right:4px;"></span>gain &nbsp;
+      <span style="display:inline-block;width:8px;height:8px;border:1px dashed rgba(var(--text-rgb),0.4);border-radius:2px;margin-right:4px;"></span>perte
+    </div>
+  </div>
+</div>
+
+<!-- PLAN -->
+<div class="page" id="plan">
+  <h1>Mon plan</h1>
+  <p class="subtitle">Plan_Sweep_SMC — édition libre, sauvegardé automatiquement</p>
+  <div class="card">
+    <div class="plan-section">
+      <h3>Instruments</h3>
+      <ul><li>Principal : Gold (XAU/USD et MGC)</li><li>Secondaires : NAS100, SP500, EURUSD, BTC/USD</li></ul>
+    </div>
+    <div class="plan-section">
+      <h3>Structure des timeframes</h3>
+      <ul><li>H4 : biais directionnel</li><li>M15 : structure et confirmation du sweep</li><li>M5/M1 : entrée précise via CHoCH</li></ul>
+    </div>
+    <div class="plan-section">
+      <h3>Kill zones (heure de Paris)</h3>
+      <ul><li>Londres : 08h–11h</li><li>New York : 14h–17h</li></ul>
+    </div>
+    <div class="plan-section">
+      <h3>Séquence en 6 étapes</h3>
+      <ul><li>1. Tendance higher-timeframe</li><li>2. Zones premium/discount</li><li>3. Identification du FVG</li><li>4. Cartographie de la liquidité</li><li>5. Confirmation BOS/CHoCH</li><li>6. Entrée optionnelle sur Fibonacci OTE (0.705 / 0.79 / 0.886)</li></ul>
+    </div>
+    <div class="plan-section">
+      <h3>Règles de risque</h3>
+      <ul><li>1% de risque max par trade</li><li>Maximum 2 pertes par jour (circuit breaker)</li><li>Minimum 1:2 RR</li><li>Structure TP partiel / break-even / runner</li></ul>
+    </div>
+    <div class="plan-section" style="margin-bottom:0;">
+      <h3>Notes libres</h3>
+      <textarea id="planNotes" rows="6" placeholder="Ajoute ici tes ajustements, points de friction, idées..."></textarea>
+    </div>
+  </div>
+</div>
+
+<!-- CHECKLIST -->
+<div class="page" id="checklist">
+  <h1>Checklist pré-entrée</h1>
+  <p class="subtitle">À valider avant chaque prise de position</p>
+  <div class="card mb" id="checklistBox"></div>
+  <button onclick="resetChecklist()">Réinitialiser</button>
+</div>
+
+<!-- CALC -->
+<div class="page" id="calc">
+  <h1>Calculateur de position</h1>
+  <p class="subtitle">Taille de position selon le risque</p>
+  <div class="card">
+    <div class="form-row">
+      <div><div class="label">Capital du compte ($)</div><input type="number" id="c-balance" value="100000"></div>
+      <div><div class="label">Risque (%)</div><input type="number" id="c-risk" value="1" step="0.1"></div>
+    </div>
+    <div class="form-row">
+      <div><div class="label">Distance du stop (points)</div><input type="number" id="c-stop" value="5" step="0.1"></div>
+      <div><div class="label">Valeur du point ($/point/contrat)</div><input type="number" id="c-pointvalue" value="10" step="0.1"></div>
+    </div>
+    <button class="primary" onclick="calcPosition()">Calculer</button>
+    <div style="margin-top:16px;" class="grid g2">
+      <div class="card"><div class="label">Montant risqué</div><div class="metric small" id="c-riskamount">—</div></div>
+      <div class="card"><div class="label">Taille de position (contrats)</div><div class="metric small" id="c-size">—</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ACCOUNTS -->
+<div class="page" id="accounts">
+  <h1>Comptes</h1>
+  <p class="subtitle">Suivi des challenges et comptes fondés</p>
+  <div class="card mb">
+    <div class="form-row">
+      <input type="text" id="a-name" placeholder="Nom du compte">
+      <input type="text" id="a-firm" placeholder="Prop firm">
+      <select id="a-type"><option>Futures</option><option>CFD</option></select>
+      <input type="number" id="a-balance" placeholder="Balance ($)">
+      <select id="a-status"><option>Challenge en cours</option><option>Financé</option><option>Réussi</option><option>Échoué</option></select>
+    </div>
+    <div class="form-row" style="margin-bottom:0;">
+      <input type="number" step="0.1" id="a-target" placeholder="Objectif profit (%)">
+      <input type="number" step="0.1" id="a-dailyloss" placeholder="Perte max journalière (%)">
+      <input type="number" step="0.1" id="a-maxdd" placeholder="Drawdown max (%)">
+      <button class="primary" onclick="addAccount()">Ajouter</button>
+    </div>
+  </div>
+  <div class="grid g3 mb" id="accountsGrid"></div>
+  <div class="card">
+    <div class="label mb">Sauvegarde des données</div>
+    <div class="form-row" style="margin-bottom:0;">
+      <button onclick="exportData()">Exporter (JSON)</button>
+      <input type="file" id="importFile" accept=".json" onchange="importData(event)">
+    </div>
+  </div>
+</div>
+
+<!-- FUNDED -->
+<div class="page" id="funded">
+  <h1>Comptes financés</h1>
+  <p class="subtitle">Gains réels — comptes au statut "Financé" ou "Réussi" uniquement</p>
+  <div class="tabs" id="fundedPeriodTabs">
+    <div class="tab active" data-period="week">Semaine</div>
+    <div class="tab" data-period="month">Mois</div>
+    <div class="tab" data-period="year">Année</div>
+    <div class="tab" data-period="all">Tout</div>
+  </div>
+  <div class="grid g3 mb">
+    <div class="card"><div class="label">Gains totaux ($)</div><div class="metric" id="f-total">—</div></div>
+    <div class="card"><div class="label">Win rate</div><div class="metric" id="f-winrate">—</div></div>
+    <div class="card"><div class="label">Trades</div><div class="metric" id="f-count">—</div></div>
+  </div>
+  <div class="card mb">
+    <div class="label mb">Détail par compte</div>
+    <table id="f-table"></table>
+  </div>
+
+  <div class="card mb">
+    <div class="label mb">Retraits</div>
+    <div class="form-row">
+      <input type="date" id="w-date">
+      <select id="w-account"></select>
+      <input type="number" step="0.01" id="w-amount" placeholder="Montant retiré ($)">
+      <input type="text" id="w-notes" placeholder="Notes (optionnel)">
+      <button class="primary" onclick="addWithdrawal()">Ajouter le retrait</button>
+    </div>
+    <table id="w-table"></table>
+  </div>
+  <div class="grid g2">
+    <div class="card"><div class="label">Total retiré (tous comptes)</div><div class="metric small" id="w-total">—</div></div>
+    <div class="card"><div class="label">Net (gains − retraits)</div><div class="metric small" id="w-net">—</div></div>
+  </div>
+</div>
+
+<!-- SETTINGS -->
+<div class="page" id="settings">
+  <h1>Paramètres</h1>
+  <p class="subtitle">Personnalise les listes utilisées dans le site — pas besoin de toucher au code</p>
+
+  <div class="grid g3">
+    <div class="card">
+      <div class="label mb">Setups</div>
+      <div class="form-row" style="margin-bottom:10px;">
+        <input type="text" id="set-setup" placeholder="Nouveau setup">
+        <button onclick="addListItem('setups','set-setup')" style="flex:0;">+</button>
+      </div>
+      <div id="list-setups"></div>
+    </div>
+    <div class="card">
+      <div class="label mb">Sessions</div>
+      <div class="form-row" style="margin-bottom:10px;">
+        <input type="text" id="set-session" placeholder="Nouvelle session">
+        <button onclick="addListItem('sessions','set-session')" style="flex:0;">+</button>
+      </div>
+      <div id="list-sessions"></div>
+    </div>
+    <div class="card">
+      <div class="label mb">Checklist pré-entrée</div>
+      <div class="form-row" style="margin-bottom:10px;">
+        <input type="text" id="set-checklist" placeholder="Nouveau point">
+        <button onclick="addListItem('checklist','set-checklist')" style="flex:0;">+</button>
+      </div>
+      <div id="list-checklist"></div>
+    </div>
+  </div>
+</div>
+
+</main>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let applyingRemote = false;
+let cloudSyncTimer = null;
+const store = (k,v) => {
+  if(v!==undefined){
+    localStorage.setItem(k,JSON.stringify(v));
+    if(!applyingRemote && k!=='sk_theme') scheduleCloudSync();
+    return v;
+  }
+  const raw = localStorage.getItem(k); return raw ? JSON.parse(raw) : null;
+};
+
+// --- Firebase ---
+const firebaseConfig = {
+  apiKey: "AIzaSyAPlHLzVwlAX2VVynxHGUXI7yaCxsBbiW8",
+  authDomain: "trading-sk.firebaseapp.com",
+  projectId: "trading-sk",
+  storageBucket: "trading-sk.firebasestorage.app",
+  messagingSenderId: "249823046516",
+  appId: "1:249823046516:web:0e60d5eec384e986bf9a21"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+let currentUser = null;
+let unsubscribeSnapshot = null;
+
+function switchAuthTab(tab){
+  document.querySelectorAll('.authtab').forEach(t=>t.classList.toggle('active', t.dataset.auth===tab));
+  document.querySelectorAll('.authpanel').forEach(p=>p.classList.remove('active'));
+  $('panel-'+tab).classList.add('active');
+  $('authError').textContent='';
+}
+function authErrorMessage(err){
+  const map = {
+    'auth/invalid-email':'Email invalide.',
+    'auth/user-not-found':'Aucun compte avec cet email.',
+    'auth/wrong-password':'Mot de passe incorrect.',
+    'auth/invalid-credential':'Email ou mot de passe incorrect.',
+    'auth/email-already-in-use':'Un compte existe déjà avec cet email.',
+    'auth/weak-password':'Mot de passe trop court (6 caractères min.).'
+  };
+  return map[err.code] || 'Une erreur est survenue.';
+}
+function doSignIn(){
+  const email = $('signin-email').value.trim();
+  const pw = $('signin-password').value;
+  $('authError').textContent = '';
+  auth.signInWithEmailAndPassword(email, pw).catch(err=>{ $('authError').textContent = authErrorMessage(err); });
+}
+function doSignUp(){
+  const email = $('signup-email').value.trim();
+  const pw = $('signup-password').value;
+  $('authError').textContent = '';
+  auth.createUserWithEmailAndPassword(email, pw).catch(err=>{ $('authError').textContent = authErrorMessage(err); });
+}
+function doSignOut(){
+  if(unsubscribeSnapshot) unsubscribeSnapshot();
+  auth.signOut();
+}
+
+const CLOUD_KEYS = ['sk_trades','sk_accounts','sk_checklist','sk_withdrawals','sk_setups','sk_sessions','sk_checklistItems','sk_plannotes'];
+
+function scheduleCloudSync(){
+  if(!currentUser) return;
+  clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = setTimeout(pushToCloud, 700);
+}
+function pushToCloud(){
+  if(!currentUser) return;
+  const payload = {};
+  CLOUD_KEYS.forEach(k=>{ const raw = localStorage.getItem(k); if(raw!==null) payload[k]=raw; });
+  db.collection('users').doc(currentUser.uid).set(payload, {merge:true}).catch(err=>console.error('sync error',err));
+}
+function reloadStateFromStorage(){
+  trades = store('sk_trades') || [];
+  accounts = store('sk_accounts') || accounts;
+  checklistState = store('sk_checklist') || {};
+  withdrawals = store('sk_withdrawals') || [];
+  customSetups = store('sk_setups') || customSetups;
+  customSessions = store('sk_sessions') || customSessions;
+  customChecklist = store('sk_checklistItems') || customChecklist;
+  const pn = store('sk_plannotes'); if(pn!==null && $('planNotes')) $('planNotes').value = pn;
+}
+function renderEverything(){
+  refreshAccountSelect(); refreshOptionLists();
+  renderJournal(); renderDashboard(); renderChecklist(); renderCalendar(); renderTicker();
+  renderStats(); renderAccounts(); renderFunded(); renderSettings();
+}
+
+auth.onAuthStateChanged(user=>{
+  currentUser = user;
+  if(user){
+    document.body.classList.add('authed');
+    unsubscribeSnapshot = db.collection('users').doc(user.uid).onSnapshot(doc=>{
+      if(!doc.exists) return;
+      applyingRemote = true;
+      const data = doc.data();
+      CLOUD_KEYS.forEach(k=>{ if(data[k]!==undefined) localStorage.setItem(k, data[k]); });
+      reloadStateFromStorage();
+      renderEverything();
+      applyingRemote = false;
+    });
+  } else {
+    document.body.classList.remove('authed');
+  }
+});
+
+// Thème sombre / clair
+function applyTheme(theme){
+  document.documentElement.setAttribute('data-theme', theme);
+  store('sk_theme', theme);
+  const btn = $('themeBtn');
+  if(btn) btn.textContent = theme==='light' ? '☀️ Clair — passer en sombre' : '🌙 Sombre — passer en clair';
+}
+function toggleTheme(){
+  const current = document.documentElement.getAttribute('data-theme') || 'dark';
+  applyTheme(current==='light' ? 'dark' : 'light');
+}
+applyTheme(store('sk_theme') || 'dark');
+
+let trades = store('sk_trades') || [];
+let accounts = store('sk_accounts') || [
+  {name:'FundedNext MGC', firm:'FundedNext', balance:100000, status:'Challenge en cours'},
+  {name:'Blueberry CFD', firm:'Blueberry Funded', balance:50000, status:'Challenge en cours'}
+];
+let checklistState = store('sk_checklist') || {};
+let withdrawals = store('sk_withdrawals') || [];
+let customSetups = store('sk_setups') || ['Sweep + OB','FVG retest','Sweep + CHoCH','BOS continuation','OTE Fibonacci'];
+let customSessions = store('sk_sessions') || ['Londres','New York','Asie'];
+let customChecklist = store('sk_checklistItems') || [
+  'Biais H4 confirmé', 'Zone premium/discount identifiée', 'FVG présent',
+  'Liquidité cartographiée (equal highs/lows)', 'BOS/CHoCH confirmé',
+  'Kill zone active (Londres ou New York)', 'Niveau OTE Fibonacci vérifié',
+  'Risque ≤ 1% du compte', 'Moins de 2 pertes aujourd hui'
+];
+const planNotes = store('sk_plannotes');
+if(planNotes) $('planNotes').value = planNotes;
+$('planNotes').addEventListener('input', ()=> store('sk_plannotes', $('planNotes').value));
+
+// Nav
+document.querySelectorAll('.nav-item').forEach(el=>{
+  el.addEventListener('click', ()=>{
+    document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+    document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+    el.classList.add('active');
+    $(el.dataset.page).classList.add('active');
+    if(el.dataset.page==='stats') renderStats();
+    if(el.dataset.page==='calendar') renderCalendar();
+    if(el.dataset.page==='accounts') renderAccounts();
+    if(el.dataset.page==='funded') renderFunded();
+    if(el.dataset.page==='settings') renderSettings();
+  });
+});
+
+// Account select in journal + withdrawals
+function refreshAccountSelect(){
+  const opts = accounts.map(a=>`<option>${a.name}</option>`).join('');
+  $('j-account').innerHTML = opts;
+  if($('w-account')) $('w-account').innerHTML = opts;
+  if($('jflt-account')) $('jflt-account').innerHTML = '<option value="">Tous les comptes</option>' + opts;
+}
+
+function refreshOptionLists(){
+  const setupOpts = customSetups.map(s=>`<option>${s}</option>`).join('');
+  const sessionOpts = customSessions.map(s=>`<option>${s}</option>`).join('');
+  $('j-setup').innerHTML = setupOpts;
+  $('j-session').innerHTML = sessionOpts;
+  $('jflt-setup').innerHTML = '<option value="">Tous les setups</option>' + setupOpts;
+  $('jflt-session').innerHTML = '<option value="">Toutes les sessions</option>' + sessionOpts;
+}
+
+// Journal filters
+['jflt-account','jflt-setup','jflt-session','jflt-instrument'].forEach(id=>{
+  $(id).addEventListener('change', renderJournal);
+});
+$('jflt-search').addEventListener('input', renderJournal);
+
+// Period tabs
+let currentPeriod = 'week';
+document.querySelectorAll('#periodTabs .tab').forEach(t=>{
+  t.addEventListener('click', ()=>{
+    document.querySelectorAll('#periodTabs .tab').forEach(x=>x.classList.remove('active'));
+    t.classList.add('active');
+    currentPeriod = t.dataset.period;
+    renderDashboard();
+  });
+});
+
+let fundedPeriod = 'week';
+document.querySelectorAll('#fundedPeriodTabs .tab').forEach(t=>{
+  t.addEventListener('click', ()=>{
+    document.querySelectorAll('#fundedPeriodTabs .tab').forEach(x=>x.classList.remove('active'));
+    t.classList.add('active');
+    fundedPeriod = t.dataset.period;
+    renderFunded();
+  });
+});
+
+function withinPeriod(dateStr, period){
+  const d = new Date(dateStr);
+  const now = new Date();
+  if(period==='all') return true;
+  if(period==='week'){
+    const start = new Date(now); start.setDate(now.getDate()-now.getDay()+1); start.setHours(0,0,0,0);
+    return d >= start;
+  }
+  if(period==='month') return d.getMonth()===now.getMonth() && d.getFullYear()===now.getFullYear();
+  if(period==='year') return d.getFullYear()===now.getFullYear();
+  return true;
+}
+
+function isGainEligible(t){
+  const acc = accounts.find(a=>a.name===t.account);
+  return !acc || acc.status !== 'Challenge en cours';
+}
+
+function renderDashboard(){
+  const filtered = trades.filter(t=>withinPeriod(t.date, currentPeriod)).sort((a,b)=>new Date(a.date)-new Date(b.date));
+  const wins = filtered.filter(t=>t.r>0);
+  const losses = filtered.filter(t=>t.r<=0);
+  const winrate = filtered.length ? Math.round(wins.length/filtered.length*100) : 0;
+  const grossWin = wins.reduce((s,t)=>s+t.r,0);
+  const grossLoss = Math.abs(losses.reduce((s,t)=>s+t.r,0));
+  const pf = grossLoss>0 ? (grossWin/grossLoss).toFixed(2) : (grossWin>0?'∞':'0');
+  const totalR = filtered.reduce((s,t)=>s+t.r,0).toFixed(1);
+
+  $('d-winrate').textContent = filtered.length ? winrate+'%' : '—';
+  $('d-pf').textContent = filtered.length ? pf : '—';
+  $('d-totalr').textContent = filtered.length ? (totalR>=0?'+':'')+totalR+'R' : '—';
+  $('d-count').textContent = filtered.length;
+
+  const gainsTotal = filtered.reduce((s,t)=>s+(t.gain||0),0);
+  $('d-gains').textContent = filtered.length ? (gainsTotal>=0?'+$':'-$')+Math.abs(gainsTotal).toLocaleString('fr-FR',{maximumFractionDigits:2}) : '—';
+
+  let cum=0, peak=0, maxdd=0;
+  let cumGain=0;
+  const gainPoints=[0];
+  filtered.forEach(t=>{ cum+=t.r; peak=Math.max(peak,cum); maxdd=Math.min(maxdd,cum-peak); cumGain+=(t.gain||0); gainPoints.push(cumGain); });
+  $('d-dd').textContent = filtered.length ? maxdd.toFixed(1)+'R' : '—';
+
+  if(filtered.length){
+    $('d-best').textContent = '+'+Math.max(...filtered.map(t=>t.r)).toFixed(1)+'R';
+    $('d-worst').textContent = Math.min(...filtered.map(t=>t.r)).toFixed(1)+'R';
+  } else { $('d-best').textContent = '—'; $('d-worst').textContent = '—'; }
+
+  // Expectancy = (winrate * avg win) - (lossrate * avg loss)
+  if(filtered.length){
+    const avgWin = wins.length ? grossWin/wins.length : 0;
+    const avgLoss = losses.length ? grossLoss/losses.length : 0;
+    const expectancy = ((winrate/100)*avgWin) - ((1-winrate/100)*avgLoss);
+    $('d-expectancy').textContent = (expectancy>=0?'+':'')+expectancy.toFixed(2)+'R';
+    $('d-avg').textContent = `+${avgWin.toFixed(1)}R / -${avgLoss.toFixed(1)}R`;
+  } else { $('d-expectancy').textContent = '—'; $('d-avg').textContent = '—'; }
+
+  // Discipline du jour — règle des 2 pertes max
+  const todayStr = new Date().toISOString().slice(0,10);
+  const lossesToday = trades.filter(t=>t.date===todayStr && t.r<0).length;
+  $('d-lossesToday').textContent = lossesToday;
+  const disciplineCard = $('d-disciplineCard');
+  if(lossesToday>=2){
+    $('d-discipline').textContent = 'Stop pour aujourd\'hui';
+    disciplineCard.style.borderColor = 'var(--text)';
+  } else {
+    $('d-discipline').textContent = (2-lossesToday)+' perte(s) restante(s)';
+    disciplineCard.style.borderColor = 'var(--border)';
+  }
+
+  drawEquity(gainPoints);
+}
+
+function drawEquity(points){
+  const svg = $('equityChart');
+  if(points.length<2){ svg.innerHTML='<text x="10" y="80" fill="rgba(var(--text-rgb),0.35)" font-size="12" font-family="Inter,sans-serif">Pas encore de trades sur cette période</text>'; return; }
+  const w=620,h=160,pad=10;
+  const min = Math.min(...points), max = Math.max(...points);
+  const range = (max-min)||1;
+  const stepX = (w-2*pad)/(points.length-1);
+  const coordArr = points.map((p,i)=>{
+    const x = pad + i*stepX;
+    const y = h-pad - ((p-min)/range)*(h-2*pad);
+    return [x,y];
+  });
+  const coords = coordArr.map(c=>`${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(' ');
+  const areaPath = `M${coordArr[0][0].toFixed(1)},${(h-pad).toFixed(1)} L` + coords.split(' ').join(' L') + ` L${coordArr[coordArr.length-1][0].toFixed(1)},${(h-pad).toFixed(1)} Z`;
+  const last = coordArr[coordArr.length-1];
+  svg.innerHTML = `
+    <defs>
+      <linearGradient id="eqFade" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--text)" stop-opacity="0.22"/>
+        <stop offset="100%" stop-color="var(--text)" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    <line x1="0" y1="${h/4}" x2="${w}" y2="${h/4}" stroke="rgba(var(--text-rgb),0.06)"/>
+    <line x1="0" y1="${h/2}" x2="${w}" y2="${h/2}" stroke="rgba(var(--text-rgb),0.06)"/>
+    <line x1="0" y1="${3*h/4}" x2="${w}" y2="${3*h/4}" stroke="rgba(var(--text-rgb),0.06)"/>
+    <path d="${areaPath}" fill="url(#eqFade)"/>
+    <polyline points="${coords}" fill="none" stroke="var(--text)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="3.5" fill="var(--text)"/>
+  `;
+}
+
+function addTrade(){
+  const date = $('j-date').value || new Date().toISOString().slice(0,10);
+  const r = parseFloat($('j-r').value);
+  const gain = parseFloat($('j-gain').value);
+  if(isNaN(r)){ alert('Entre un résultat en R.'); return; }
+  trades.push({
+    date, account: $('j-account').value, setup: $('j-setup').value,
+    session: $('j-session').value, instrument: $('j-instrument').value || 'XAUUSD',
+    r, gain: isNaN(gain) ? 0 : gain, notes: $('j-notes').value
+  });
+  store('sk_trades', trades);
+  $('j-r').value=''; $('j-gain').value=''; $('j-notes').value='';
+  renderJournal(); renderDashboard();
+}
+
+function deleteTrade(i){
+  trades.splice(i,1);
+  store('sk_trades', trades);
+  renderJournal(); renderDashboard();
+}
+
+function renderJournal(){
+  const accFilter = $('jflt-account') ? $('jflt-account').value : '';
+  const setupFilter = $('jflt-setup') ? $('jflt-setup').value : '';
+  const sessionFilter = $('jflt-session') ? $('jflt-session').value : '';
+  const instrumentFilter = $('jflt-instrument') ? $('jflt-instrument').value : '';
+  const search = $('jflt-search') ? $('jflt-search').value.toLowerCase() : '';
+
+  // Peuple dynamiquement la liste des instruments à partir des trades existants
+  const instrSelect = $('jflt-instrument');
+  if(instrSelect){
+    const distinct = [...new Set(trades.map(t=>t.instrument).filter(Boolean))].sort();
+    const currentVal = instrSelect.value;
+    instrSelect.innerHTML = '<option value="">Tous les instruments</option>' + distinct.map(i=>`<option ${i===currentVal?'selected':''}>${i}</option>`).join('');
+  }
+
+  const withIdx = trades.map((t,i)=>({...t,idx:i}));
+  const filtered = withIdx.filter(t=>
+    (!accFilter || t.account===accFilter) &&
+    (!setupFilter || t.setup===setupFilter) &&
+    (!sessionFilter || t.session===sessionFilter) &&
+    (!instrumentFilter || t.instrument===instrumentFilter) &&
+    (!search || (t.notes||'').toLowerCase().includes(search))
+  ).sort((a,b)=>new Date(b.date)-new Date(a.date));
+
+  const wins = filtered.filter(t=>t.r>0).length;
+  $('jf-count').textContent = filtered.length;
+  $('jf-winrate').textContent = filtered.length ? Math.round(wins/filtered.length*100)+'%' : '—';
+  $('jf-r').textContent = filtered.length ? filtered.reduce((s,t)=>s+t.r,0).toFixed(1)+'R' : '—';
+  $('jf-gain').textContent = filtered.length ? '$'+filtered.reduce((s,t)=>s+(t.gain||0),0).toLocaleString('fr-FR',{maximumFractionDigits:2}) : '—';
+
+  $('journalBody').innerHTML = filtered.map(t=>`
+    <tr>
+      <td>${t.date}</td>
+      <td style="font-family:var(--sans);">${t.account}</td>
+      <td><span class="pill">${t.setup}</span></td>
+      <td><span class="pill">${t.session}</span></td>
+      <td style="font-family:var(--sans);">${t.instrument}</td>
+      <td class="${t.r>0?'win':'loss'}">${t.r>0?'+':''}${t.r}R</td>
+      <td class="${(t.gain||0)>0?'win':'loss'}">${(t.gain||0)>=0?'+':''}$${(t.gain||0).toLocaleString('fr-FR',{maximumFractionDigits:2})}</td>
+      <td style="font-family:var(--sans);color:var(--muted);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${t.notes||''}</td>
+      <td><button class="del" onclick="deleteTrade(${t.idx})">✕</button></td>
+    </tr>`).join('') || `<tr><td colspan="9" style="color:var(--muted);font-family:var(--sans);padding:20px 8px;">${trades.length ? 'Aucun trade ne correspond aux filtres.' : 'Aucun trade pour l\'instant.'}</td></tr>`;
+}
+
+function statTable(elId, groupKey){
+  const groups = {};
+  trades.forEach(t=>{
+    const k = t[groupKey];
+    if(!groups[k]) groups[k] = [];
+    groups[k].push(t);
+  });
+  const rows = Object.entries(groups).map(([k,arr])=>{
+    const wins = arr.filter(t=>t.r>0).length;
+    const wr = Math.round(wins/arr.length*100);
+    const totalR = arr.reduce((s,t)=>s+t.r,0).toFixed(1);
+    return `<tr><td style="font-family:var(--sans);">${k}</td><td>${arr.length}</td><td>${wr}%</td><td>${totalR}R</td></tr>`;
+  }).join('');
+  $(elId).innerHTML = `<tr><th>Nom</th><th>N</th><th>WR</th><th>R</th></tr>` + (rows || `<tr><td colspan="4" style="color:var(--muted);font-family:var(--sans);">Pas de données.</td></tr>`);
+}
+
+function renderStats(){
+  statTable('stat-setup','setup');
+  statTable('stat-session','session');
+  statTable('stat-account','account');
+  statTable('stat-instrument','instrument');
+  renderAccountTypeStats();
+  renderAdvancedStats();
+}
+
+function renderAccountTypeStats(){
+  const groups = {};
+  trades.forEach(t=>{
+    const acc = accounts.find(a=>a.name===t.account);
+    const type = acc ? (acc.type||'Futures') : 'Inconnu';
+    if(!groups[type]) groups[type] = [];
+    groups[type].push(t);
+  });
+  const rows = Object.entries(groups).map(([k,arr])=>{
+    const wins = arr.filter(t=>t.r>0).length;
+    const wr = Math.round(wins/arr.length*100);
+    const gain = arr.reduce((s,t)=>s+(t.gain||0),0);
+    return `<tr><td style="font-family:var(--sans);">${k}</td><td>${arr.length}</td><td>${wr}%</td><td>$${gain.toLocaleString('fr-FR',{maximumFractionDigits:2})}</td></tr>`;
+  }).join('');
+  $('stat-accounttype').innerHTML = `<tr><th>Type</th><th>N</th><th>WR</th><th>Gains</th></tr>` + (rows || `<tr><td colspan="4" style="color:var(--muted);font-family:var(--sans);">Pas de données.</td></tr>`);
+}
+
+function renderAdvancedStats(){
+  const sorted = [...trades].sort((a,b)=>new Date(a.date)-new Date(b.date));
+  // streaks
+  let maxWin=0,maxLoss=0,curWin=0,curLoss=0;
+  sorted.forEach(t=>{
+    if(t.r>0){ curWin++; curLoss=0; maxWin=Math.max(maxWin,curWin); }
+    else { curLoss++; curWin=0; maxLoss=Math.max(maxLoss,curLoss); }
+  });
+  let current=0, currentType='';
+  for(let i=sorted.length-1;i>=0;i--){
+    const isWin = sorted[i].r>0;
+    if(i===sorted.length-1){ currentType = isWin?'gains':'pertes'; current=1; }
+    else if((isWin && currentType==='gains') || (!isWin && currentType==='pertes')) current++;
+    else break;
+  }
+  $('adv-winstreak').textContent = sorted.length ? maxWin : '—';
+  $('adv-lossstreak').textContent = sorted.length ? maxLoss : '—';
+  $('adv-currentstreak').textContent = sorted.length ? current+' '+currentType : '—';
+
+  // std dev of R
+  if(sorted.length){
+    const mean = sorted.reduce((s,t)=>s+t.r,0)/sorted.length;
+    const variance = sorted.reduce((s,t)=>s+Math.pow(t.r-mean,2),0)/sorted.length;
+    $('adv-stddev').textContent = Math.sqrt(variance).toFixed(2);
+  } else { $('adv-stddev').textContent = '—'; }
+
+  // best/worst day $, avg trades per active day
+  const byDayGain = {};
+  trades.forEach(t=>{ byDayGain[t.date] = (byDayGain[t.date]||0) + (t.gain||0); });
+  const dayVals = Object.values(byDayGain);
+  $('adv-bestday').textContent = dayVals.length ? '$'+Math.max(...dayVals).toLocaleString('fr-FR',{maximumFractionDigits:2}) : '—';
+  $('adv-worstday').textContent = dayVals.length ? '$'+Math.min(...dayVals).toLocaleString('fr-FR',{maximumFractionDigits:2}) : '—';
+  const activeDays = Object.keys(byDayGain).length;
+  $('adv-avgperday').textContent = activeDays ? (trades.length/activeDays).toFixed(1) : '—';
+
+  // performance by weekday
+  const weekdays = ['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche'];
+  const byWeekday = {};
+  trades.forEach(t=>{
+    const idx = (new Date(t.date).getDay()+6)%7;
+    const name = weekdays[idx];
+    if(!byWeekday[name]) byWeekday[name]=[];
+    byWeekday[name].push(t);
+  });
+  const rows = weekdays.filter(w=>byWeekday[w]).map(w=>{
+    const arr = byWeekday[w];
+    const wins = arr.filter(t=>t.r>0).length;
+    const wr = Math.round(wins/arr.length*100);
+    const gain = arr.reduce((s,t)=>s+(t.gain||0),0);
+    return `<tr><td style="font-family:var(--sans);">${w}</td><td>${arr.length}</td><td>${wr}%</td><td>$${gain.toLocaleString('fr-FR',{maximumFractionDigits:2})}</td></tr>`;
+  }).join('');
+  $('stat-weekday').innerHTML = `<tr><th>Jour</th><th>N</th><th>WR</th><th>Gains</th></tr>` + (rows || `<tr><td colspan="4" style="color:var(--muted);font-family:var(--sans);">Pas de données.</td></tr>`);
+}
+
+let calDate = new Date();
+function calShift(dir){ calDate.setMonth(calDate.getMonth()+dir); renderCalendar(); }
+function renderCalendar(){
+  const y = calDate.getFullYear(), m = calDate.getMonth();
+  $('cal-label').textContent = calDate.toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
+  const firstDay = (new Date(y,m,1).getDay()+6)%7;
+  const daysInMonth = new Date(y,m+1,0).getDate();
+  const byDay = {};
+  const byDayGain = {};
+  trades.forEach(t=>{
+    const d = new Date(t.date);
+    if(d.getFullYear()===y && d.getMonth()===m){
+      const day = d.getDate();
+      byDay[day] = (byDay[day]||0) + t.r;
+      byDayGain[day] = (byDayGain[day]||0) + (t.gain||0);
+    }
+  });
+  let html = '';
+  for(let i=0;i<firstDay;i++) html += '<div class="calday empty"></div>';
+  for(let d=1; d<=daysInMonth; d++){
+    const r = byDay[d];
+    let style = '';
+    let gainLabel = '';
+    if(r!==undefined){
+      const g = byDayGain[d]||0;
+      const sign = g>=0?'+':'';
+      gainLabel = `<div style="font-size:9.5px;margin-top:2px;font-weight:500;">${sign}$${Math.round(g)}</div>`;
+      if(r>0){ const op = Math.min(0.95, 0.3+r/5); style = `background:rgba(var(--text-rgb),${op});color:var(--bg);font-weight:700;`; }
+      else { style = `border:1px dashed rgba(var(--text-rgb),0.5);`; }
+    }
+    html += `<div class="calday" style="${style};flex-direction:column;">${d}${gainLabel}</div>`;
+  }
+  $('calGrid').innerHTML = html;
+}
+
+function renderChecklist(){
+  $('checklistBox').innerHTML = customChecklist.map((label,i)=>`
+    <div class="check-item">
+      <input type="checkbox" id="chk-${i}" ${checklistState[i]?'checked':''} onchange="toggleCheck(${i})">
+      <label for="chk-${i}">${label}</label>
+    </div>`).join('');
+}
+function toggleCheck(i){ checklistState[i] = !checklistState[i]; store('sk_checklist', checklistState); }
+function resetChecklist(){ checklistState = {}; store('sk_checklist', checklistState); renderChecklist(); }
+
+// Paramètres — listes personnalisables
+function addListItem(kind, inputId){
+  const val = $(inputId).value.trim();
+  if(!val) return;
+  if(kind==='setups'){ customSetups.push(val); store('sk_setups', customSetups); }
+  if(kind==='sessions'){ customSessions.push(val); store('sk_sessions', customSessions); }
+  if(kind==='checklist'){ customChecklist.push(val); store('sk_checklistItems', customChecklist); }
+  $(inputId).value='';
+  refreshOptionLists(); renderSettings(); renderChecklist();
+}
+function removeListItem(kind, i){
+  if(kind==='setups'){ customSetups.splice(i,1); store('sk_setups', customSetups); }
+  if(kind==='sessions'){ customSessions.splice(i,1); store('sk_sessions', customSessions); }
+  if(kind==='checklist'){ customChecklist.splice(i,1); store('sk_checklistItems', customChecklist); }
+  refreshOptionLists(); renderSettings(); renderChecklist();
+}
+function renderSettings(){
+  const build = (arr,kind) => arr.map((item,i)=>`
+    <div class="list-item"><span>${item}</span><button class="del" onclick="removeListItem('${kind}',${i})">✕</button></div>
+  `).join('') || `<div class="list-item" style="color:var(--muted);">Liste vide.</div>`;
+  $('list-setups').innerHTML = build(customSetups,'setups');
+  $('list-sessions').innerHTML = build(customSessions,'sessions');
+  $('list-checklist').innerHTML = build(customChecklist,'checklist');
+}
+
+function calcPosition(){
+  const balance = parseFloat($('c-balance').value)||0;
+  const risk = parseFloat($('c-risk').value)||0;
+  const stop = parseFloat($('c-stop').value)||1;
+  const pointValue = parseFloat($('c-pointvalue').value)||1;
+  const riskAmount = balance * (risk/100);
+  const size = riskAmount / (stop*pointValue);
+  $('c-riskamount').textContent = '$'+riskAmount.toFixed(2);
+  $('c-size').textContent = size.toFixed(2);
+}
+
+function addAccount(){
+  const name = $('a-name').value, firm = $('a-firm').value;
+  if(!name){ alert('Entre un nom de compte.'); return; }
+  accounts.push({
+    name, firm, type: $('a-type').value,
+    balance: parseFloat($('a-balance').value)||0, status: $('a-status').value,
+    target: parseFloat($('a-target').value)||0,
+    dailyloss: parseFloat($('a-dailyloss').value)||0,
+    maxdd: parseFloat($('a-maxdd').value)||0
+  });
+  store('sk_accounts', accounts);
+  $('a-name').value=''; $('a-firm').value=''; $('a-balance').value=''; $('a-target').value=''; $('a-dailyloss').value=''; $('a-maxdd').value='';
+  renderAccounts(); refreshAccountSelect(); renderDashboard();
+}
+function deleteAccount(i){ accounts.splice(i,1); store('sk_accounts', accounts); renderAccounts(); refreshAccountSelect(); renderDashboard(); }
+function renderAccounts(){
+  $('accountsGrid').innerHTML = accounts.map((a,i)=>{
+    const accGain = trades.filter(t=>t.account===a.name).reduce((s,t)=>s+(t.gain||0),0);
+    const targetAmount = a.balance * (a.target/100);
+    const progress = targetAmount>0 ? Math.max(0,Math.min(100, (accGain/targetAmount)*100)) : 0;
+    return `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:start;">
+        <div>
+          <div style="font-weight:600;font-size:13px;">${a.name}</div>
+          <div class="label" style="margin-top:2px;">${a.firm||''}</div>
+        </div>
+        <button class="del" onclick="deleteAccount(${i})">✕</button>
+      </div>
+      <div class="metric small" style="margin-top:10px;">$${Number(a.balance).toLocaleString('fr-FR')}</div>
+      <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+        <div class="pill">${a.status}</div>
+        <div class="pill">${a.type||'Futures'}</div>
+      </div>
+      ${a.target ? `
+      <div style="margin-top:12px;">
+        <div class="label" style="margin-bottom:5px;">Objectif ${a.target}% — $${accGain.toLocaleString('fr-FR',{maximumFractionDigits:0})} / $${targetAmount.toLocaleString('fr-FR',{maximumFractionDigits:0})}</div>
+        <div style="height:5px;background:rgba(var(--text-rgb),0.06);border-radius:3px;overflow:hidden;">
+          <div style="height:100%;width:${progress}%;background:var(--text);"></div>
+        </div>
+      </div>` : ''}
+      ${(a.dailyloss || a.maxdd) ? `
+      <div style="margin-top:10px;font-size:10px;color:var(--muted);font-family:var(--mono);">
+        ${a.dailyloss ? `Perte max/jour: ${a.dailyloss}%` : ''}${a.dailyloss && a.maxdd ? ' · ' : ''}${a.maxdd ? `Drawdown max: ${a.maxdd}%` : ''}
+      </div>` : ''}
+      ${(()=>{ const w = withdrawals.filter(w=>w.account===a.name).reduce((s,w)=>s+w.amount,0); return w>0 ? `<div style="margin-top:6px;font-size:10px;color:var(--muted);font-family:var(--mono);">Retiré: $${w.toLocaleString('fr-FR',{maximumFractionDigits:0})}</div>` : ''; })()}
+    </div>`;
+  }).join('');
+}
+
+function renderFunded(){
+  const fundedAccountNames = accounts.filter(a=>a.status==='Financé'||a.status==='Réussi').map(a=>a.name);
+  const filtered = trades.filter(t=>withinPeriod(t.date, fundedPeriod) && fundedAccountNames.includes(t.account));
+  const total = filtered.reduce((s,t)=>s+(t.gain||0),0);
+  const wins = filtered.filter(t=>t.r>0).length;
+  $('f-total').textContent = filtered.length ? '$'+total.toLocaleString('fr-FR',{maximumFractionDigits:2}) : '—';
+  $('f-winrate').textContent = filtered.length ? Math.round(wins/filtered.length*100)+'%' : '—';
+  $('f-count').textContent = filtered.length;
+
+  const byAccount = {};
+  filtered.forEach(t=>{ if(!byAccount[t.account]) byAccount[t.account]=[]; byAccount[t.account].push(t); });
+  const rows = Object.entries(byAccount).map(([name,arr])=>{
+    const g = arr.reduce((s,t)=>s+(t.gain||0),0);
+    const w = arr.filter(t=>t.r>0).length;
+    return `<tr><td style="font-family:var(--sans);">${name}</td><td>${arr.length}</td><td>${Math.round(w/arr.length*100)}%</td><td>$${g.toLocaleString('fr-FR',{maximumFractionDigits:2})}</td></tr>`;
+  }).join('');
+  $('f-table').innerHTML = `<tr><th>Compte</th><th>Trades</th><th>WR</th><th>Gains</th></tr>` +
+    (rows || `<tr><td colspan="4" style="color:var(--muted);font-family:var(--sans);">Aucun compte financé pour l'instant, ou pas de trades sur cette période.</td></tr>`);
+
+  renderWithdrawals();
+}
+
+function addWithdrawal(){
+  const date = $('w-date').value || new Date().toISOString().slice(0,10);
+  const amount = parseFloat($('w-amount').value);
+  if(isNaN(amount) || amount<=0){ alert('Entre un montant de retrait valide.'); return; }
+  withdrawals.push({ date, account: $('w-account').value, amount, notes: $('w-notes').value });
+  store('sk_withdrawals', withdrawals);
+  $('w-amount').value=''; $('w-notes').value='';
+  renderWithdrawals(); renderAccounts();
+}
+function deleteWithdrawal(i){ withdrawals.splice(i,1); store('sk_withdrawals', withdrawals); renderWithdrawals(); renderAccounts(); }
+
+function renderWithdrawals(){
+  const sorted = withdrawals.map((w,i)=>({...w,idx:i})).sort((a,b)=>new Date(b.date)-new Date(a.date));
+  $('w-table').innerHTML = `<tr><th>Date</th><th>Compte</th><th>Montant</th><th>Notes</th><th></th></tr>` +
+    (sorted.map(w=>`<tr><td>${w.date}</td><td style="font-family:var(--sans);">${w.account}</td><td>$${Number(w.amount).toLocaleString('fr-FR',{maximumFractionDigits:2})}</td><td style="font-family:var(--sans);color:var(--muted);">${w.notes||''}</td><td><button class="del" onclick="deleteWithdrawal(${w.idx})">✕</button></td></tr>`).join('')
+    || `<tr><td colspan="5" style="color:var(--muted);font-family:var(--sans);">Aucun retrait enregistré.</td></tr>`);
+
+  const totalWithdrawn = withdrawals.reduce((s,w)=>s+w.amount,0);
+  const totalGains = trades.reduce((s,t)=>s+(t.gain||0),0);
+  $('w-total').textContent = withdrawals.length ? '$'+totalWithdrawn.toLocaleString('fr-FR',{maximumFractionDigits:2}) : '—';
+  $('w-net').textContent = '$'+(totalGains-totalWithdrawn).toLocaleString('fr-FR',{maximumFractionDigits:2});
+}
+
+function exportData(){
+  const data = { trades, accounts, checklistState, withdrawals, customSetups, customSessions, customChecklist, planNotes: $('planNotes').value };
+  const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'sk-trading-data.json'; a.click();
+  URL.revokeObjectURL(url);
+}
+function importData(event){
+  const file = event.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = (e)=>{
+    try{
+      const data = JSON.parse(e.target.result);
+      if(data.trades) trades = data.trades;
+      if(data.accounts) accounts = data.accounts;
+      if(data.checklistState) checklistState = data.checklistState;
+      if(data.withdrawals) withdrawals = data.withdrawals;
+      if(data.customSetups) customSetups = data.customSetups;
+      if(data.customSessions) customSessions = data.customSessions;
+      if(data.customChecklist) customChecklist = data.customChecklist;
+      store('sk_trades', trades); store('sk_accounts', accounts); store('sk_checklist', checklistState); store('sk_withdrawals', withdrawals);
+      store('sk_setups', customSetups); store('sk_sessions', customSessions); store('sk_checklistItems', customChecklist);
+      if(data.planNotes){ $('planNotes').value = data.planNotes; store('sk_plannotes', data.planNotes); }
+      renderJournal(); renderDashboard(); renderAccounts(); refreshAccountSelect(); refreshOptionLists(); renderChecklist();
+      alert('Données importées avec succès.');
+    }catch(err){ alert('Fichier invalide.'); }
+  };
+  reader.readAsText(file);
+}
+
+// init
+refreshAccountSelect();
+refreshOptionLists();
+renderJournal();
+renderDashboard();
+renderChecklist();
+renderCalendar();
+renderTicker();
+
+function renderTicker(){
+  const base = ['XAUUSD','NAS100','EURUSD','US500','BTCUSD','DXY','MGC'];
+  const instrumentsUsed = [...new Set(trades.map(t=>t.instrument).filter(Boolean))];
+  const symbols = [...new Set([...instrumentsUsed, ...base])].slice(0,10);
+  const items = symbols.map(s=>{
+    const up = Math.random()>0.5;
+    const pct = (Math.random()*1.8).toFixed(2);
+    return `<span class="ticker-item"><b>${s}</b><span class="${up?'up':'down'}">${up?'+':'-'}${pct}%</span></span>`;
+  }).join('');
+  $('tickerTrack').innerHTML = items + items;
+}
+
+// UI dynamique 3D — tilt des cartes au survol de la souris
+let tiltedCard = null;
+document.addEventListener('mousemove', (e)=>{
+  const card = e.target.closest('.card');
+  if(tiltedCard && tiltedCard!==card){ tiltedCard.style.transform=''; tiltedCard=null; }
+  if(card){
+    const rect = card.getBoundingClientRect();
+    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    const rotateX = ((y/rect.height)-0.5) * -6;
+    const rotateY = ((x/rect.width)-0.5) * 6;
+    card.style.transform = `perspective(800px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) scale(1.012)`;
+    tiltedCard = card;
+  }
+});
+document.addEventListener('mouseleave', ()=>{ if(tiltedCard){ tiltedCard.style.transform=''; tiltedCard=null; } });
+
+</script>
+</body>
+</html>
